@@ -81,37 +81,50 @@ def profile(request, username):
 
 @login_required
 def edit_profile(request):
-    form = ProfileForm(request.POST or None, instance=request.user)
+    form = ProfileForm(
+        data=request.POST if request.method == 'POST' else None,
+        instance=request.user,
+    )
     if form.is_valid():
         form.save()
         return redirect('blog:profile', request.user.username)
     return render(request, 'blog/user.html', {'form': form})
 
 
-def post_detail(request, post_id):
+def get_visible_post(user, post_id):
     post = get_object_or_404(
         get_posts(published_only=False, with_comments=False),
         pk=post_id,
     )
-    if post.author != request.user:
-        post = get_object_or_404(
-            get_posts(published_only=True, with_comments=False),
-            pk=post_id,
-        )
+    if post.author == user:
+        return post
+    return get_object_or_404(get_posts(with_comments=False), pk=post_id)
+
+
+def render_post_detail(request, post, form):
     return render(
         request,
         'blog/detail.html',
         {
             'post': post,
-            'form': CommentForm(),
+            'form': form,
             'comments': post.comments.select_related('author'),
         },
     )
 
 
+def post_detail(request, post_id):
+    post = get_visible_post(request.user, post_id)
+    return render_post_detail(request, post, CommentForm())
+
+
 @login_required
 def create_post(request):
-    form = PostForm(request.POST or None, files=request.FILES or None)
+    is_post = request.method == 'POST'
+    form = PostForm(
+        data=request.POST if is_post else None,
+        files=request.FILES if is_post else None,
+    )
     if form.is_valid():
         post = form.save(commit=False)
         post.author = request.user
@@ -125,13 +138,15 @@ def edit_post(request, post_id):
     post = get_object_or_404(Post, pk=post_id)
     if post.author != request.user:
         return redirect('blog:post_detail', post_id)
+    is_post = request.method == 'POST'
     form = PostForm(
-        request.POST or None,
-        files=request.FILES or None,
+        data=request.POST if is_post else None,
+        files=request.FILES if is_post else None,
         instance=post,
     )
     if form.is_valid():
-        form.save()
+        post = form.save(commit=False)
+        post.save(update_fields=form.changed_data)
         return redirect('blog:post_detail', post_id)
     return render(request, 'blog/create.html', {'form': form})
 
@@ -153,13 +168,16 @@ def delete_post(request, post_id):
 
 @login_required
 def add_comment(request, post_id):
-    post = get_object_or_404(get_posts(with_comments=False), pk=post_id)
-    form = CommentForm(request.POST or None)
-    if form.is_valid():
-        comment = form.save(commit=False)
-        comment.author = request.user
-        comment.post = post
-        comment.save()
+    post = get_visible_post(request.user, post_id)
+    if request.method != 'POST':
+        return redirect('blog:post_detail', post_id)
+    form = CommentForm(request.POST)
+    if not form.is_valid():
+        return render_post_detail(request, post, form)
+    comment = form.save(commit=False)
+    comment.author = request.user
+    comment.post = post
+    comment.save()
     return redirect('blog:post_detail', post_id)
 
 
@@ -168,7 +186,10 @@ def edit_comment(request, post_id, comment_id):
     comment = get_object_or_404(Comment, pk=comment_id, post_id=post_id)
     if comment.author != request.user:
         return redirect('blog:post_detail', post_id)
-    form = CommentForm(request.POST or None, instance=comment)
+    form = CommentForm(
+        data=request.POST if request.method == 'POST' else None,
+        instance=comment,
+    )
     if form.is_valid():
         form.save()
         return redirect('blog:post_detail', post_id)

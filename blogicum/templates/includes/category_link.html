@@ -1,3 +1,7 @@
-<a class="text-muted" href="{% url 'blog:category_posts' post.category.slug %}">
-  {{ post.category.title }}
-</a>
+{% if post.category %}
+  в категории <a class="text-muted" href="{% url 'blog:category_posts' post.category.slug %}">
+    {{ post.category.title }}
+  </a>
+{% else %}
+  · Без категории
+{% endif %}
